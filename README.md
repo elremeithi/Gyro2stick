@@ -87,16 +87,16 @@ Pick a **Profile** next to the tabs, or from the tray menu. Each profile has its
 - **Games**: add a game to a profile with *Add running…* (pick a game window that's open) or *Browse .exe…*. With *Switch profiles automatically* ticked, the profile turns on while that game is the window in front. When you leave the game, the app goes back to the profile you picked yourself. A small notification shows each switch. Auto-switching pauses while you have unapplied changes.
 - **Export all…** saves every profile, with its games and options, to a `.json` file, as a backup or to move to another PC. **Import / restore…** loads such a file. *Yes* replaces all your profiles (restore a backup). *No* adds them, overwriting profiles that have the same name.
 
-## Handheld PCs (GPD Win 4)
+## GPD Win 4 and Win Max 2 (Ryzen 7 6800U)
 The built-in controller and its gyro work too:
 - **Built-in controller: Auto** (the default) turns this on for GPD, AYANEO and ONEXPLAYER devices; **On** forces it on any PC.
 - The built-in Xbox-style pad is read through XInput and hidden from games with HidHide. A virtual Xbox 360 pad takes its place, with the gyro added to the right stick. Buttons, sticks, triggers and rumble pass through, and Guide works as PS for the shortcuts.
-- The gyro is read from the Windows motion sensor. On the GPD Win 4 this needs GPD's **BMI260 sensor driver**, from GPD's driver pack. The status line under the drivers shows whether a sensor was found. To bundle that driver, put its files (`.inf`, `.sys`, `.cat`) in `Drivers\GpdSensor\` and rebuild. The app then installs it at first run on a GPD with no gyro sensor. It isn't bundled at the moment.
+- Gyro2stick recognizes GPD **G1618-04** (Win 4) and **G1619-04** (Win Max 2). Both use the default Windows gyrometer and a physical XInput pad. Install the motion driver from GPD for your exact model. This checkout contains no sensor driver. A detected sensor still needs to deliver readings. Use **Performance → Live status** to check the X/Y/Z rates while moving the device.
 - **Built-in gyro axes / Detect axes…**: if aiming goes the wrong way or on the wrong axis, click Detect axes. Turn the device left, then tilt it to look up, then click Use and Apply.
 - In the GPD's mouse mode the controller disappears, and the app waits until you switch back to gamepad mode.
 
-## Performance page (GPD Win 4 6800U)
-Quick profiles, also in the tray menu under **Performance**. They apply instantly and are restored at startup:
+## Performance page (both 6800U models)
+Profiles apply instantly and are restored at startup. The fan column applies only to the Win 4. The Win Max 2 keeps its firmware fan control.
 
 | Profile | Power limit (default, adjustable 5-30 W) | Frame cap | Fan curve |
 |---|---|---|---|
@@ -105,12 +105,22 @@ Quick profiles, also in the tray menu under **Performance**. They apply instantl
 | 45 FPS | 18 W | 45 | balanced |
 | 60 FPS | 28 W | 60 | performance |
 
+- **Auto TDP** is optional and saved per profile. Pick 30, 45 or 60 FPS and start RTSS. The selected wattage sets the ceiling. With fresh foreground FPS, power starts at that ceiling and drops by 1 W after six consecutive readings within 0.5 FPS of target or higher. Two readings more than 2 FPS below target raise the limit by 1–2 W. The floor is 5 W. A game may still miss the target at the ceiling.
+- **Paused** means RTSS has no recent sample for the foreground process. Switching to Gyro2stick pauses updates and shows the last sample and last accepted limit. Games that block RTSS cannot use adaptive control. The global frame cap is optional. Start RTSS manually if the cap is disabled. Pausing, choosing Off or exiting stops writes and can leave the last limit in effect until firmware or another tool changes it.
 - **Power limit**: sets the processor's sustained and boost limits through its power controller (SMU), the same way RyzenAdj does. It works on Ryzen 6000 mobile chips and is re-applied every 10 s, because firmware can reset it.
 - **Frame cap**: uses RivaTuner Statistics Server's global limit, and the app starts RTSS if needed. RTSS can't be bundled. On an offline PC, copy its installer (`RTSSSetup….exe`, or the `.zip` from Guru3D) next to `Gyro2stick.exe`. The first-run setup then offers to install it, or use *Install RivaTuner…* on the Performance page. The cap is removed when you pick Off or exit the app. Only a cap set by this app is ever removed.
 - **Fan**: *Curve* follows the CPU temperature, using the curve of the selected profile. *Automatic* hands control back to GPD's firmware. *Fixed* holds a set speed. Above 95 °C the fan always runs at full speed, and it returns to automatic when the app exits.
 - **Driver**: this page needs **PawnIO**, a signed hardware-access driver from pawnio.eu. It replaces WinRing0, which Windows Defender now blocks. It's bundled with the app: click *Install PawnIO driver…* on the page.
 
 Settings: `%APPDATA%\Gyro2stick\settings.json`.
+
+## Verification
+
+Run `dotnet run --project tests/Checks.csproj` for portable model, RTSS parsing and controller checks. These use synthetic data. Both models still need Windows hardware confirmation.
+
+1. Set gamepad mode, enable Gyro2stick and select Auto for the built-in controller. Move the device and check changing gyro values. Run **Detect axes**, apply and recalibrate while still. Hold LT and check horizontal and vertical movement in the stick display and in a game.
+2. Use PawnIO and a game monitored by RTSS. Disable competing power controls. Select Auto TDP and a target the game can reach. Check the limit falls in a light scene and rises under sustained load, within the chosen ceiling. Verify actual APU limits with an independent read-only monitor. The UI reports command acceptance, not measured power.
+3. Switch back to the dashboard and check for the last sample and paused state. Stop RTSS and confirm updates stay paused. Select Off. On Win Max 2 there should be no fan controls.
 
 ## Build
 ```

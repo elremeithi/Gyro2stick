@@ -70,7 +70,7 @@ public sealed partial class MainForm : Form
         Controls.Add(_root);
         _sections = new Sections(
             BuildHeader(), BuildTabs(), BuildList(), BuildScope(), BuildGyroGroup(), BuildControllerGroup(),
-            BuildShortcutsGroup(), BuildAppGroup(), BuildPerfGroup(), BuildMacrosGroup(), BuildRemapGroup(),
+            BuildShortcutsGroup(), BuildAppGroup(), BuildPerfGroup(), BuildMonitor(), BuildMacrosGroup(), BuildRemapGroup(),
             new Label
             {
                 AutoSize = true,
@@ -80,7 +80,7 @@ public sealed partial class MainForm : Form
             });
         // Theme and DPI-scale every section once, including the ones on the tab that isn't showing.
         var s = _sections;
-        foreach (var section in new[] { s.Header, s.Tabs, s.List, s.Scope, s.Gyro, s.Controller, s.Shortcuts, s.App, s.Perf, s.Macros, s.Remap, s.Footer })
+        foreach (var section in new[] { s.Header, s.Tabs, s.List, s.Scope, s.Gyro, s.Controller, s.Shortcuts, s.App, s.Perf, s.Monitor, s.Macros, s.Remap, s.Footer })
         {
             DarkTheme.Apply(section);
             ScaleToDpi(section);
@@ -315,7 +315,7 @@ public sealed partial class MainForm : Form
     Size _pageSize; // the largest page: every page shows in this same size, so the window never changes size
 
     sealed record Sections(Control Header, Control Tabs, Control List, Control Scope, Control Gyro,
-        Control Controller, Control Shortcuts, Control App, Control Perf, Control Macros, Control Remap, Control Footer);
+        Control Controller, Control Shortcuts, Control App, Control Perf, Control Monitor, Control Macros, Control Remap, Control Footer);
 
     /// <summary>
     /// One landscape layout: the ON / Apply bar and the tabs along the top, the open page under them in a
@@ -357,7 +357,7 @@ public sealed partial class MainForm : Form
 
         // Stacked groups keep their natural width; give them all the widest one's width.
         int width = new[] { s.Gyro, s.Controller, s.App }.Max(c => c.PreferredSize.Width);
-        foreach (var c in new[] { s.Gyro, s.Controller, s.Shortcuts, s.App, s.Scope, s.Perf })
+        foreach (var c in new[] { s.Gyro, s.Controller, s.Shortcuts, s.App, s.Scope, s.Perf, s.Monitor })
         {
             c.Dock = DockStyle.None;
             c.Width = width;
@@ -397,7 +397,7 @@ public sealed partial class MainForm : Form
         {
             Page.Macros => new[] { s.Macros },
             Page.Remap => new[] { s.Remap },
-            Page.Performance => new Control[] { Column(s.Perf), Column(s.List) },
+            Page.Performance => new Control[] { Column(s.Perf), Column(s.Monitor, s.Scope, s.List) },
             Page.Shortcuts => new Control[] { Column(s.List, s.Shortcuts), Column(s.Scope) },
             _ => new Control[] { Column(s.List, s.Gyro, s.App), Column(s.Scope, s.Controller) },
         });
@@ -637,7 +637,7 @@ public sealed partial class MainForm : Form
 
     static readonly (string Text, BuiltInMode Value)[] BuiltInChoices =
     {
-        ("Auto (GPD Win 4 / handhelds)", BuiltInMode.Auto),
+        ("Auto (GPD / handhelds)", BuiltInMode.Auto),
         ("On", BuiltInMode.On),
         ("Off", BuiltInMode.Off),
     };
@@ -653,10 +653,10 @@ public sealed partial class MainForm : Form
         mode.SelectedIndex = Math.Max(0, Array.FindIndex(BuiltInChoices, c => c.Value == _pending.BuiltInController));
         mode.SelectedIndexChanged += (_, _) => { _pending.BuiltInController = BuiltInChoices[mode.SelectedIndex].Value; Changed(); };
         const string ModeTip =
-            "Handheld PCs such as the GPD Win 4: the built-in controller is replaced by a virtual Xbox 360 pad with the " +
+            "Handheld PCs such as the GPD Win 4 and Win Max 2: the built-in controller is replaced by a virtual Xbox 360 pad with the " +
             "built-in gyro added to the right stick, and hidden from games (HidHide).\n" +
             "Auto turns this on only on GPD / AYANEO / ONEXPLAYER devices. The gyro needs the device's motion-sensor " +
-            "driver (GPD: BMI260 driver from GPD's support site).";
+            "driver from the support page for your model.";
         var modeLabel = new Label { Text = "Built-in controller", AutoSize = true, Margin = new Padding(3, 5, 3, 2) };
         tt.SetToolTip(modeLabel, ModeTip);
         tt.SetToolTip(mode, ModeTip);
@@ -696,7 +696,7 @@ public sealed partial class MainForm : Form
             {
                 MessageBox.Show(this,
                     "No built-in motion sensor is in use.\n\nSet Built-in controller to Auto or On and click Apply. " +
-                    "If it still isn't found, install the device's gyro driver (GPD Win 4: the BMI260 driver from GPD).",
+                    "If it still isn't found, install the device's motion driver from GPD for your model.",
                     "Detect axes", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -921,7 +921,7 @@ public sealed partial class MainForm : Form
                      (_tabMacros, "Macros", Page.Macros), (_tabRemap, "Remap", Page.Remap), (_tabPerf, "Performance", Page.Performance) })
         {
             b.Text = text;
-            b.Size = new Size(90, 28);
+            b.Size = new Size(page == Page.Performance ? 110 : 85, 34);
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderSize = 0;
             b.Tag = DarkTheme.KeepColors;
@@ -995,13 +995,35 @@ public sealed partial class MainForm : Form
         ("Fixed speed", FanMode.Fixed),
     };
 
+    readonly Label _motionLive = new();
+
+    Control BuildMonitor()
+    {
+        var (group, grid) = Group($"{Handheld.DeviceName}   /   Live status");
+        _perfLive.AutoSize = true;
+        _perfLive.Font = new Font("Segoe UI", 13f * FontScale, FontStyle.Bold);
+        _perfLive.Text = "Limit — W      CPU — °C";
+        _motionLive.AutoSize = true;
+        _motionLive.Text = "Checking motion sensor…";
+        _perfStatus.AutoSize = true;
+        _perfStatus.MaximumSize = new Size(420, 0);
+        _perfStatus.Tag = DarkTheme.Subtle;
+        _perfStatus.Text = PerformanceManager.CpuName + "\n\n\n\n";
+        int row = 0;
+        foreach (var label in new[] { _perfLive, _motionLive, _perfStatus })
+        {
+            label.Margin = new Padding(8, 5, 8, 5);
+            grid.Controls.Add(label, 0, row++);
+            grid.SetColumnSpan(label, 3);
+        }
+        return group;
+    }
+
     Control BuildPerfGroup()
     {
-        var (group, grid) = Group("Performance: power limit, frame cap and fan (GPD Win 4 6800U)");
+        var (group, grid) = Group("FPS target   /   Power limits");
         // Fresh controls each build (the page is rebuilt when the profile changes).
         _profileButtons.Clear();
-        _perfLive = new Label();
-        _perfStatus = new Label();
         _installPawnIo = new Button();
         _installRtss = new Button();
         _pawnIoCheck = 0;
@@ -1012,13 +1034,14 @@ public sealed partial class MainForm : Form
             var b = new Button
             {
                 Text = text,
-                Size = new Size(96, 38),
+                Size = new Size(96, 56),
                 FlatStyle = FlatStyle.Flat,
                 Tag = DarkTheme.KeepColors,
                 Font = new Font("Segoe UI", 11f * FontScale, FontStyle.Bold),
                 Margin = new Padding(2, 2, 4, 2),
             };
             b.FlatAppearance.BorderSize = 0;
+            DarkTheme.SetRadius(b, 9);
             b.Click += (_, _) => SetProfile(value);
             _profileButtons.Add((b, value));
             profiles.Controls.Add(b);
@@ -1026,13 +1049,27 @@ public sealed partial class MainForm : Form
         grid.Controls.Add(profiles, 0, 0);
         grid.SetColumnSpan(profiles, 3);
 
-        const string WattTip = "Power limit (sustained and boost) the processor is held to with this profile. " +
-                               "The GPD Win 4 6800U runs from about 5 W to 28 W; lower is cooler, quieter and lasts longer.";
-        AddSlider(grid, 1, "30 FPS power", 5, 30, s => s.TdpFps30, v => $"{v} W", v => _settings.TdpFps30 = v, WattTip,
+        var auto = new CheckBox
+        {
+            Text = "Auto TDP   ·   Follow foreground FPS with RTSS",
+            AutoSize = true, Checked = _settings.AutoTdp, Enabled = PerformanceManager.TdpSupported
+        };
+        auto.CheckedChanged += (_, _) => { _settings.AutoTdp = auto.Checked; PerfChanged(); };
+        grid.Controls.Add(auto, 0, 1);
+        grid.SetColumnSpan(auto, 3);
+        var hint = new Label
+        {
+            Text = "In Auto mode these limits are ceilings. Start RTSS and focus the game.",
+            AutoSize = true, MaximumSize = new Size(390, 0), Tag = DarkTheme.Subtle
+        };
+        grid.Controls.Add(hint, 0, 2);
+        grid.SetColumnSpan(hint, 3);
+        const string WattTip = "Fixed power in manual mode. Auto TDP can reduce power down to 5 W.";
+        AddSlider(grid, 3, "30 FPS power", 5, 30, s => s.TdpFps30, v => $"{v} W", v => _settings.TdpFps30 = v, WattTip,
             source: _settings, onChange: PerfChanged);
-        AddSlider(grid, 2, "45 FPS power", 5, 30, s => s.TdpFps45, v => $"{v} W", v => _settings.TdpFps45 = v, WattTip,
+        AddSlider(grid, 4, "45 FPS power", 5, 30, s => s.TdpFps45, v => $"{v} W", v => _settings.TdpFps45 = v, WattTip,
             source: _settings, onChange: PerfChanged);
-        AddSlider(grid, 3, "60 FPS power", 5, 30, s => s.TdpFps60, v => $"{v} W", v => _settings.TdpFps60 = v, WattTip,
+        AddSlider(grid, 5, "60 FPS power", 5, 30, s => s.TdpFps60, v => $"{v} W", v => _settings.TdpFps60 = v, WattTip,
             source: _settings, onChange: PerfChanged);
 
         var cap = new CheckBox { Text = "Also cap the frame rate (RivaTuner Statistics Server)", AutoSize = true, Checked = _settings.CapFps };
@@ -1040,42 +1077,11 @@ public sealed partial class MainForm : Form
         new ToolTip().SetToolTip(cap,
             "Sets RTSS's global frame-rate limit to 30 / 45 / 60 and starts RTSS if it isn't running. " +
             "Needs RivaTuner Statistics Server (free, from Guru3D). Off removes the cap.");
-        grid.Controls.Add(cap, 0, 4);
+        grid.Controls.Add(cap, 0, 6);
         grid.SetColumnSpan(cap, 3);
 
-        var fan = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 235 };
-        foreach (var c in FanChoices) fan.Items.Add(c.Text);
-        fan.SelectedIndex = Math.Max(0, Array.FindIndex(FanChoices, c => c.Value == _settings.FanMode));
-        fan.SelectedIndexChanged += (_, _) =>
-        {
-            _settings.FanMode = FanChoices[fan.SelectedIndex].Value;
-            if (_fanFixedBar != null) _fanFixedBar.Enabled = _settings.FanMode == FanMode.Fixed;
-            PerfChanged();
-        };
-        var fanLabel = new Label { Text = "Fan", AutoSize = true, Margin = new Padding(3, 5, 3, 2) };
-        new ToolTip { AutoPopDelay = 30000 }.SetToolTip(fan,
-            "Curve: fan speed follows the CPU temperature, quieter on 30 FPS and stronger on 60 FPS (Off profile = GPD automatic).\n" +
-            "Automatic: the GPD's own fan control.\nFixed speed: the speed set below.\n" +
-            "Above 95 °C the fan always runs at full speed, and it goes back to automatic when the app exits.");
-        grid.Controls.Add(fanLabel, 0, 5);
-        grid.Controls.Add(fan, 1, 5);
-        AddSlider(grid, 6, "Fixed fan speed", 0, 100, s => s.FanFixedPercent, v => $"{v}%", v => _settings.FanFixedPercent = v,
-            step: 5, source: _settings, onChange: PerfChanged);
-        _fanFixedBar = grid.GetControlFromPosition(1, 6) as MaterialSlider;
-        if (_fanFixedBar != null) _fanFixedBar.Enabled = _settings.FanMode == FanMode.Fixed;
-
-        _perfLive.AutoSize = true;
-        _perfLive.Font = new Font("Segoe UI", 10.5f * FontScale, FontStyle.Bold);
-        _perfLive.Margin = new Padding(3, 4, 3, 2);
-        grid.Controls.Add(_perfLive, 0, 7);
-        grid.SetColumnSpan(_perfLive, 3);
-
-        _perfStatus.AutoSize = true;
-        _perfStatus.MaximumSize = new Size(520, 0);
-        _perfStatus.Tag = DarkTheme.Subtle;
-        _perfStatus.Margin = new Padding(3, 2, 3, 2);
-        grid.Controls.Add(_perfStatus, 0, 8);
-        grid.SetColumnSpan(_perfStatus, 3);
+        _fanFixedBar = null;
+        if (PerformanceManager.FanSupported) AddFanControls(grid);
 
         _installPawnIo.Text = "Install PawnIO driver…";
         _installPawnIo.AutoSize = true;
@@ -1110,9 +1116,9 @@ public sealed partial class MainForm : Form
             {
                 var dir = Path.GetDirectoryName(Environment.ProcessPath);
                 MessageBox.Show(this,
-                    "The frame cap uses RivaTuner Statistics Server (free, from guru3d.com), which can't be bundled with this app.\n\n" +
+                    "Auto TDP and the frame cap use RivaTuner Statistics Server (free, from guru3d.com), which can't be bundled with this app.\n\n" +
                     $"Copy its installer (RTSSSetup….exe, or the downloaded .zip) into:\n{dir}\n\nthen click this button again. " +
-                    "Power limits and fan control work without it.",
+                    "Fixed power limits and fan control work without it.",
                     "Install RivaTuner", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -1135,6 +1141,30 @@ public sealed partial class MainForm : Form
 
         StyleProfiles();
         return group;
+    }
+
+    void AddFanControls(TableLayoutPanel grid)
+    {
+        var fan = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 235 };
+        foreach (var c in FanChoices) fan.Items.Add(c.Text);
+        fan.SelectedIndex = Math.Max(0, Array.FindIndex(FanChoices, c => c.Value == _settings.FanMode));
+        fan.SelectedIndexChanged += (_, _) =>
+        {
+            _settings.FanMode = FanChoices[fan.SelectedIndex].Value;
+            if (_fanFixedBar != null) _fanFixedBar.Enabled = _settings.FanMode == FanMode.Fixed;
+            PerfChanged();
+        };
+        var fanLabel = new Label { Text = "Fan", AutoSize = true, Margin = new Padding(3, 5, 3, 2) };
+        new ToolTip { AutoPopDelay = 30000 }.SetToolTip(fan,
+            "Curve: fan speed follows the CPU temperature, quieter on 30 FPS and stronger on 60 FPS (Off profile = GPD automatic).\n" +
+            "Automatic: the GPD's own fan control.\nFixed speed: the speed set below.\n" +
+            "Above 95 °C the fan always runs at full speed, and it goes back to automatic when the app exits.");
+        grid.Controls.Add(fanLabel, 0, 7);
+        grid.Controls.Add(fan, 1, 7);
+        AddSlider(grid, 8, "Fixed fan speed", 0, 100, s => s.FanFixedPercent, v => $"{v}%", v => _settings.FanFixedPercent = v,
+            step: 5, source: _settings, onChange: PerfChanged);
+        _fanFixedBar = grid.GetControlFromPosition(1, 8) as MaterialSlider;
+        if (_fanFixedBar != null) _fanFixedBar.Enabled = _settings.FanMode == FanMode.Fixed;
     }
 
     void SetProfile(PerfProfile p)
@@ -1161,7 +1191,7 @@ public sealed partial class MainForm : Form
             b.ForeColor = selected ? DarkTheme.OnPrimary : DarkTheme.Text;
             b.Invalidate();
             int w = PerformanceManager.WattsFor(_settings, p);
-            b.Text = p == PerfProfile.Off ? "Off" : $"{ProfileChoices.First(c => c.Value == p).Text}\n{w} W";
+            b.Text = p == PerfProfile.Off ? "Off" : $"{ProfileChoices.First(c => c.Value == p).Text}\n{(_settings.AutoTdp ? "≤ " : "")}{w} W";
             b.Font = new Font("Segoe UI", (p == PerfProfile.Off ? 11f : 9.5f) * FontScale, FontStyle.Bold);
         }
         foreach (var (item, p) in _profileMenu) item.Checked = _settings.PerfProfile == p;
@@ -1173,14 +1203,22 @@ public sealed partial class MainForm : Form
         {
             _pawnIoCheck = 10; // registry lookup about every 3 s
             _installPawnIo.Visible = !PawnIoModule.Installed && (PerformanceManager.TdpSupported || PerformanceManager.FanSupported);
-            _installRtss.Visible = _settings.CapFps && Rtss.InstallDir() == null;
+            _installRtss.Visible = (_settings.CapFps || _settings.AutoTdp) && Rtss.InstallDir() == null;
         }
         var p = _perf;
         string temp = double.IsNaN(p.Temperature) ? "-" : $"{p.Temperature:0} °C";
         string fan = p.FanRpm < 0 ? "-" : $"{p.FanRpm} rpm" + (p.FanPercent >= 0 ? $" ({p.FanPercent}%)" : " (auto)");
-        string power = p.AppliedWatts > 0 ? $"{p.AppliedWatts} W" : "default";
-        _perfLive.Text = $"CPU {temp}     Fan {fan}     Power {power}";
-        var lines = new[] { p.TdpStatus, p.FanStatus, p.FpsStatus, "CPU: " + PerformanceManager.CpuName }
+        string power = p.AppliedWatts > 0 ? $"{p.AppliedWatts} W" : "—";
+        _perfLive.Text = $"Limit {power}     CPU {temp}" + (p.FanRpm >= 0 ? $"     {fan}" : "");
+        var sensor = _manager.Gyro;
+        if (sensor != null && _settings.BuiltInController != BuiltInMode.Off)
+        {
+            var (x, y, z) = sensor.Read(out long age);
+            _motionLive.Text = age > 1000 ? "Gyro   ·   Move device to check readings"
+                : $"Gyro   ·   X {x:0.0}     Y {y:0.0}     Z {z:0.0} °/s";
+        }
+        else _motionLive.Text = "Built-in gyro   ·   No active sensor";
+        var lines = new[] { p.AutoStatus, p.TdpStatus, PerformanceManager.FanSupported ? p.FanStatus : "", p.FpsStatus, "CPU: " + PerformanceManager.CpuName }
             .Where(l => !string.IsNullOrEmpty(l));
         string status = string.Join("\n", lines);
         if (_perfStatus.Text != status) _perfStatus.Text = status;

@@ -129,6 +129,7 @@ public sealed class AppSettings
     public int TdpFps30 { get; set; } = 12;
     public int TdpFps45 { get; set; } = 18;
     public int TdpFps60 { get; set; } = 28;
+    public bool AutoTdp { get; set; }
     /// <summary>Also cap the frame rate with RivaTuner Statistics Server.</summary>
     public bool CapFps { get; set; } = true;
     /// <summary>True while RTSS holds a cap we set, so only our own cap is ever removed.</summary>
@@ -215,6 +216,7 @@ public sealed class AppSettings
         TdpFps30 = o.TdpFps30;
         TdpFps45 = o.TdpFps45;
         TdpFps60 = o.TdpFps60;
+        AutoTdp = o.AutoTdp;
         CapFps = o.CapFps;
         FanMode = o.FanMode;
         FanFixedPercent = o.FanFixedPercent;

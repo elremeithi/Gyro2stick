@@ -93,15 +93,21 @@ static class ProfileStore
         return (file.Profiles, file.ActiveProfile, file.AutoSwitchProfiles);
     }
 
+    public static uint ForegroundPid()
+    {
+        var hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return 0;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        return pid == Environment.ProcessId ? 0 : pid;
+    }
+
     /// <summary>Exe name of the window in front ("game.exe"), or null.</summary>
     public static string? ForegroundExe()
     {
         try
         {
-            var hwnd = GetForegroundWindow();
-            if (hwnd == IntPtr.Zero) return null;
-            GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == 0 || pid == Environment.ProcessId) return null;
+            uint pid = ForegroundPid();
+            if (pid == 0) return null;
             using var p = Process.GetProcessById((int)pid);
             return p.ProcessName + ".exe";
         }

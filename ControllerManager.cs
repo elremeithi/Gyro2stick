@@ -175,7 +175,7 @@ public sealed class ControllerManager : IDisposable
             _gyro = BuiltInGyro.TryCreate();
             if (_gyro == null)
             {
-                BuiltInStatus = "Built-in gyro: no motion sensor found (install the device's gyro/BMI260 driver)";
+                BuiltInStatus = "Built-in gyro: no motion sensor found (install the model-specific motion driver)";
                 return;
             }
         }
@@ -183,7 +183,7 @@ public sealed class ControllerManager : IDisposable
         var pad = Handheld.FindBuiltInPad();
         if (pad == null)
         {
-            BuiltInStatus = "Built-in gyro: OK, built-in controller not found (in mouse mode?)";
+            BuiltInStatus = "Built-in gyro: detected, built-in controller not found (in mouse mode?)";
             return;
         }
         if (pad.InstanceId == _builtInFailedId && Environment.TickCount64 - _builtInFailedAt < RetryFailedMs) return;
@@ -192,7 +192,7 @@ public sealed class ControllerManager : IDisposable
             var c = new DsController(pad, _gyro, VirtualSlots, _client, _settings);
             _pads.Add(c);
             c.Start();
-            BuiltInStatus = "Built-in gyro: OK";
+            BuiltInStatus = "Built-in gyro: detected";
             _builtInFailedId = null;
         }
         catch (Exception ex)

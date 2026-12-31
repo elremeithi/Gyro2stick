@@ -6,27 +6,27 @@ namespace Gyro2stick;
 
 /// <summary>
 /// Material Design 3 dark theme for the WinForms window: Material colour roles, rounded cards for the sections,
-/// pill buttons, underlined tabs, Material checkboxes and sliders, and the tray menu.
+/// pill buttons, segmented tabs, Material checkboxes and sliders, and the tray menu.
 /// </summary>
 static class DarkTheme
 {
     // Material 3 baseline dark colour roles.
-    public static readonly Color Background = Color.FromArgb(0x14, 0x12, 0x18);   // surface
-    public static readonly Color Canvas = Color.FromArgb(0x0F, 0x0D, 0x13);       // surface container lowest
-    public static readonly Color Card = Color.FromArgb(0x21, 0x1F, 0x26);         // surface container
-    public static readonly Color Surface = Color.FromArgb(0x2B, 0x29, 0x30);      // surface container high
-    public static readonly Color Field = Color.FromArgb(0x36, 0x34, 0x3B);        // surface container highest
-    public static readonly Color Border = Color.FromArgb(0x49, 0x45, 0x4F);       // outline variant
-    public static readonly Color Outline = Color.FromArgb(0x93, 0x8F, 0x99);
-    public static readonly Color Text = Color.FromArgb(0xE6, 0xE0, 0xE9);         // on surface
-    public static readonly Color SubtleText = Color.FromArgb(0xCA, 0xC4, 0xD0);   // on surface variant
+    public static readonly Color Background = Color.FromArgb(0x10, 0x18, 0x22);   // surface
+    public static readonly Color Canvas = Color.FromArgb(0x09, 0x11, 0x1A);       // surface container lowest
+    public static readonly Color Card = Color.FromArgb(0x18, 0x24, 0x31);         // surface container
+    public static readonly Color Surface = Color.FromArgb(0x21, 0x32, 0x43);      // surface container high
+    public static readonly Color Field = Color.FromArgb(0x2B, 0x40, 0x53);        // surface container highest
+    public static readonly Color Border = Color.FromArgb(0x39, 0x53, 0x67);       // outline variant
+    public static readonly Color Outline = Color.FromArgb(0x8B, 0xA6, 0xB9);
+    public static readonly Color Text = Color.FromArgb(0xF1, 0xF7, 0xFA);         // on surface
+    public static readonly Color SubtleText = Color.FromArgb(0xB5, 0xCB, 0xD8);   // on surface variant
     public static readonly Color Highlight = Field;
-    public static readonly Color Primary = Color.FromArgb(0xD0, 0xBC, 0xFF);
-    public static readonly Color OnPrimary = Color.FromArgb(0x38, 0x1E, 0x72);
-    public static readonly Color PrimaryContainer = Color.FromArgb(0x4F, 0x37, 0x8B);
-    public static readonly Color OnPrimaryContainer = Color.FromArgb(0xEA, 0xDD, 0xFF);
-    public static readonly Color Tonal = Color.FromArgb(0x4A, 0x44, 0x58);        // secondary container
-    public static readonly Color OnTonal = Color.FromArgb(0xE8, 0xDE, 0xF8);
+    public static readonly Color Primary = Color.FromArgb(0x55, 0xE4, 0xC1);
+    public static readonly Color OnPrimary = Color.FromArgb(0x04, 0x2F, 0x29);
+    public static readonly Color PrimaryContainer = Color.FromArgb(0x14, 0x55, 0x4F);
+    public static readonly Color OnPrimaryContainer = Color.FromArgb(0xC6, 0xFF, 0xF1);
+    public static readonly Color Tonal = Color.FromArgb(0x30, 0x49, 0x62);        // secondary container
+    public static readonly Color OnTonal = Color.FromArgb(0xE1, 0xF0, 0xFF);
 
     public const string KeepColors = "theme:keep";
     public const string Subtle = "theme:subtle";
@@ -98,7 +98,7 @@ static class DarkTheme
         b.Invalidate();
     }
 
-    /// <summary>Shows a button as a Material tab; the selected one is in the primary colour with an underline.</summary>
+    /// <summary>Shows a button as a navigation tab with a solid selection.</summary>
     public static void SetTab(Button b, bool selected)
     {
         Tabs.AddOrUpdate(b, new StrongBox<bool>(selected));
@@ -317,28 +317,16 @@ static class DarkTheme
         bool hover = Hovered(b), down = hover && (Control.MouseButtons & MouseButtons.Left) != 0;
         int state = down ? 31 : hover ? 20 : 0; // Material state layers: 8 % hover, 12 % pressed
 
-        // Tabs: text only, primary colour and an underline when selected.
         if (b is Button tb && Tabs.TryGetValue(tb, out var sel))
         {
-            if (state > 0)
-                using (var path = Rounded(rect, 10 * k))
-                using (var layer = new SolidBrush(Color.FromArgb(state, Text)))
-                    g.FillPath(layer, path);
-            var color = sel.Value ? Primary : SubtleText;
+            var color = sel.Value ? OnPrimary : SubtleText;
+            using var path = Rounded(rect, 7 * k);
+            using var layer = new SolidBrush(Blend(color, state, sel.Value ? Primary : Surface));
+            g.FillPath(layer, path);
             using var font = new Font(b.Font, sel.Value ? FontStyle.Bold : FontStyle.Regular);
             TextRenderer.DrawText(g, b.Text, font, Rectangle.Round(rect), color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            if (sel.Value)
-            {
-                int w = TextRenderer.MeasureText(g, b.Text, font).Width + (int)(8 * k);
-                float h = 3 * k;
-                var bar = new RectangleF((b.Width - w) / 2f, b.Height - h, w, h + 3 * k);
-                using var path = Rounded(bar, h);
-                using var brush = new SolidBrush(Primary);
-                g.SetClip(new RectangleF(0, b.Height - h, b.Width, h));
-                g.FillPath(brush, path);
-                g.ResetClip();
-            }
+            if (b.Focused) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(b.ClientRectangle, -4, -4), color, b.BackColor);
             return;
         }
 

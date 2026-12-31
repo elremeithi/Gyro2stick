@@ -1,0 +1,52 @@
+name: Publish Windows release
+on:
+  push:
+    branches: [main]
+    paths: [Gyro2stick.csproj]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test and build
+        run: |
+          dotnet run --project tests/Checks.csproj
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          function Get-Installer($url, $path, $hash) {
+            Invoke-WebRequest -Uri "https://github.com/$url" -OutFile $path
+            if ((Get-FileHash $path).Hash -ne $hash) { throw "Installer hash mismatch for $path" }
+          }
+          Get-Installer 'nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe' 'Drivers/ViGEmBus_Setup.exe' '89220a7865076b342892f98865f3499fb7c4cfd673159e89d352c360fd014c6a'
+          Get-Installer 'nefarius/HidHide/releases/download/v1.5.230.0/HidHide_1.5.230_x64.exe' 'Drivers/HidHide_Setup.exe' 'f4bbbcb82e6258641b887c74bc81c4c5f66e4aa811808dfc304347687b7605f6'
+          Get-Installer 'namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe' 'Drivers/PawnIO/PawnIO_setup.exe' '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032'
+          dotnet publish Gyro2stick.csproj -c Release -o publish
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash publish/Gyro2stick.exe).Hash.ToLowerInvariant()
+          "$hash  Gyro2stick.exe" | Set-Content publish/Gyro2stick.exe.sha256 -Encoding ascii
+      - name: Publish new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v' + ([xml](Get-Content Gyro2stick.csproj -Raw)).Project.PropertyGroup.Version
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw "Unexpected version" }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          gh release create $tag publish/Gyro2stick.exe publish/Gyro2stick.exe.sha256 --target $env:GITHUB_SHA --title "Gyro2stick $tag" --notes-file RELEASE.md

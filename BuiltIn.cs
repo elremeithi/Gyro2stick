@@ -33,16 +33,7 @@ public static class Handheld
     /// <summary>True on handhelds where Auto mode turns the built-in controller + gyro on.</summary>
     public static bool IsKnownHandheld => KnownMakers.Any(m => Bios.Value.Maker.Contains(m, StringComparison.OrdinalIgnoreCase));
 
-    public static string DeviceName
-    {
-        get
-        {
-            var (maker, model) = Bios.Value;
-            if (maker.Contains("GPD", StringComparison.OrdinalIgnoreCase))
-                return model.StartsWith("G1618-04", StringComparison.OrdinalIgnoreCase) ? "GPD Win 4" : "GPD built-in";
-            return "Built-in";
-        }
-    }
+    public static string DeviceName => HardwareSupport.Name(Bios.Value.Maker, Bios.Value.Model);
 
     public sealed record Pad(string InterfacePath, string InstanceId, ushort Vid, ushort Pid);
 

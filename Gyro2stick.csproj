@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
     <OutputType>WinExe</OutputType>
     <!-- Windows 10 SDK target: needed for the motion sensor API (handheld built-in gyro). -->
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -13,7 +14,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>Gyro2stick</AssemblyName>
     <Product>Gyro2stick</Product>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
 
     <!-- One self-contained exe: .NET runtime, libraries and driver installers all embedded. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

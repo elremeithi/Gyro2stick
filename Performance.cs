@@ -176,8 +176,7 @@ sealed class RyzenSmu : IDisposable
     RyzenSmu(PawnIoModule m) => _m = m;
 
     /// <summary>Ryzen 6000 mobile (Rembrandt / Rembrandt-R).</summary>
-    public static bool IsSupportedCpu => System.Text.RegularExpressions.Regex.IsMatch(Cpu.Name,
-        @"Ryzen\s+\d\s+(PRO\s+)?(6\d{2}0(U|H|HS|HX)|7\d35(U|H|HS))\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    public static bool IsSupportedCpu => HardwareSupport.SupportsPower(Cpu.Name);
 
     public static RyzenSmu? Open(out string? error)
     {
@@ -191,6 +190,7 @@ sealed class RyzenSmu : IDisposable
         try
         {
             try { owned = _pci.WaitOne(200); } catch (AbandonedMutexException) { owned = true; }
+            if (!owned) throw new TimeoutException("Hardware bus busy");
             return f();
         }
         finally { if (owned) _pci.ReleaseMutex(); }
@@ -204,6 +204,7 @@ sealed class RyzenSmu : IDisposable
     {
         var sw = Stopwatch.StartNew();
         while (Read(Mp1Rsp) == 0 && sw.ElapsedMilliseconds < 100) Thread.Sleep(1); // previous command still busy
+        if (Read(Mp1Rsp) == 0) return false;
         Write(Mp1Rsp, 0);
         Write(Mp1Args, arg);
         for (uint i = 1; i < 6; i++) Write(Mp1Args + i * 4, 0);
@@ -271,7 +272,7 @@ sealed class GpdWin4Fan : IDisposable
     GpdWin4Fan(PawnIoModule m) => _m = m;
 
     public static bool IsGpdWin4_6800U =>
-        Handheld.DeviceName == "GPD Win 4" && Cpu.Name.Contains("6800U", StringComparison.OrdinalIgnoreCase);
+        HardwareSupport.SupportsFan(Handheld.DeviceName, Cpu.Name);
 
     public static GpdWin4Fan? Open(out string? error)
     {
@@ -298,6 +299,7 @@ sealed class GpdWin4Fan : IDisposable
         try
         {
             try { owned = _isa.WaitOne(200); } catch (AbandonedMutexException) { owned = true; }
+            if (!owned) throw new TimeoutException("Hardware bus busy");
             return f();
         }
         finally { if (owned) _isa.ReleaseMutex(); }
@@ -535,6 +537,11 @@ public sealed class PerformanceManager : IDisposable
 
     static int FpsFor(PerfProfile p) => p switch { PerfProfile.Fps30 => 30, PerfProfile.Fps45 => 45, PerfProfile.Fps60 => 60, _ => 0 };
 
+    readonly AutoTdp _auto = new();
+    public string AutoStatus { get; private set; } = "";
+    string _lastSample = "";
+    string _lastPowerError = "";
+
     int _lastWatts = -1, _lastFps = -1;
     long _lastTdpApply;
     double _fanSmoothed = -1;
@@ -568,22 +575,53 @@ public sealed class PerformanceManager : IDisposable
         var profile = st.PerfProfile;
 
         // Power limit: re-sent every 10 s, since firmware and other tools can reset it.
-        int watts = WattsFor(st, profile);
+        int ceiling = WattsFor(st, profile);
+        int target = FpsFor(profile);
+        bool adaptive = st.AutoTdp && target > 0;
+        int? requested = target == 0 ? 0 : Math.Clamp(ceiling, 5, 30);
+        if (adaptive && _smu != null)
+        {
+            var sample = RtssFrames.Current(ProfileStore.ForegroundPid());
+            requested = _auto.Update(target, ceiling, sample);
+            if (sample is FrameSample frame) _lastSample = $"{frame.Fps:0.0} FPS";
+            AutoStatus = requested.HasValue ? $"Auto TDP   ·   {_lastSample} / {target} FPS"
+                : $"Paused   ·   Waiting for foreground RTSS data" +
+                  (_lastSample.Length == 0 ? "" : $"\nLast sample   ·   {_lastSample}");
+        }
+        else
+        {
+            _auto.Reset();
+            _lastSample = "";
+            AutoStatus = adaptive ? "Auto TDP unavailable" : "";
+        }
         if (_smu != null)
         {
-            if (watts > 0 && (watts != _lastWatts || Environment.TickCount64 - _lastTdpApply > 10000))
+            if (requested is int watts && watts > 0 &&
+                (watts != _lastWatts || Environment.TickCount64 - _lastTdpApply > 10000))
             {
-                bool ok = _smu.SetPowerLimit(watts);
+                bool ok = false;
+                try
+                {
+                    ok = _smu.SetPowerLimit(watts);
+                    TdpStatus = ok ? $"Limit accepted   ·   {watts} W" : "Power limit rejected by SMU";
+                }
+                catch (Exception ex) { TdpStatus = "Power limit failed: " + ex.Message; }
+                _lastPowerError = ok ? "" : TdpStatus;
                 _lastWatts = watts;
                 _lastTdpApply = Environment.TickCount64;
                 AppliedWatts = ok ? watts : 0;
-                TdpStatus = ok ? $"Power limit: {watts} W" : "Power limit: the SMU did not accept the limit";
             }
-            else if (watts == 0)
+            else if (requested == 0 || requested == null)
             {
                 _lastWatts = 0;
-                AppliedWatts = 0;
-                TdpStatus = "Power limit: not changed (Off)";
+                if (requested == 0)
+                {
+                    AppliedWatts = 0;
+                    _lastPowerError = "";
+                    TdpStatus = "Power control off";
+                }
+                else TdpStatus = _lastPowerError.Length > 0 ? _lastPowerError :
+                    AppliedWatts > 0 ? "Showing last accepted limit" : "No confirmed limit";
             }
             try
             {
